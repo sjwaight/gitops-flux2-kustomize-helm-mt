@@ -4,4 +4,4 @@ metadata:
   name: podinfo
 spec:
   interval: 5m
-  url: https://stefanprodan.github.io/podinfo
+  url: oci://ghcr.io/stefanprodan/charts/podinfo
