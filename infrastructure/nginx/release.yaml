@@ -4,6 +4,17 @@ metadata:
   name: nginx
   namespace: cluster-config
 spec:
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              version: v1
+              kind: Service
+              name: nginx-ingress-controller-ingress-nginx-controller
+            patch: |
+              - op: add
+                path: /spec/selector/aks-service
+                value: ingress
   targetNamespace: nginx
   releaseName: nginx-ingress-controller
   chart:
@@ -26,3 +37,5 @@ spec:
         enable-ssl-passthrough: ""
       admissionWebhooks:
         enabled: true
+      podLabels:
+        aks-service: ingress
