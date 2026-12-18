@@ -4,13 +4,18 @@ resources:
   - ../base/aks-store
 patches:
   - target:
-      kind: Ingress
-      name: aks-store
+      kind: HTTPRoute
+      name: store-front
       namespace: aks-store
     patch: |-
       - op: replace
-        path: /spec/rules/0/host
+        path: /spec/hostnames/0
         value: aks-store.production
+  - target:
+      kind: HTTPRoute
+      name: store-admin
+      namespace: aks-store
+    patch: |-
       - op: replace
-        path: /spec/rules/1/host
+        path: /spec/hostnames/0
         value: aks-store-admin.production

@@ -36,16 +36,21 @@ jobs:
         run: |
           kubectl -n flux-system wait --for=create kustomization/infrastructure --timeout=5m
           kubectl -n flux-system wait --for=create kustomization/apps --timeout=5m
-          kubectl -n flux-system wait kustomization/infrastructure --for=condition=ready --timeout=5m
+          kubectl -n flux-system wait kustomization/infrastructure --for=condition=ready --timeout=15m
           kubectl -n flux-system wait kustomization/apps --for=condition=ready --timeout=15m
       - name: Verify helm reconciliation
         run: |
-          kubectl -n cluster-config wait helmrelease/nginx --for=condition=ready --timeout=5m
+          kubectl -n cluster-config wait helmrelease/envoy-gateway --for=condition=ready --timeout=5m
           kubectl -n cluster-config wait helmrelease/redis --for=condition=ready --timeout=5m
           kubectl -n cluster-config wait helmrelease/aks-store --for=condition=ready --timeout=10m
-      - name: Verify store ingress
+      - name: Verify store gateway
         run: |
-          kubectl -n nginx port-forward svc/nginx-ingress-controller-ingress-nginx-controller 8080:80 &
+          kubectl -n aks-store wait gateway/aks-store --for=condition=Programmed --timeout=5m
+          service=$(kubectl -n envoy-gateway-system get service \
+            -l gateway.envoyproxy.io/owning-gateway-namespace=aks-store,gateway.envoyproxy.io/owning-gateway-name=aks-store \
+            -o jsonpath='{.items[0].metadata.name}')
+          test -n "$service"
+          kubectl -n envoy-gateway-system port-forward "svc/$service" 8080:80 &
           port_forward_pid=$!
           trap 'kill "$port_forward_pid"' EXIT
           for host in aks-store.staging aks-store-admin.staging; do

@@ -4,4 +4,4 @@ namespace: cluster-config
 resources:
   - bitnami.yaml
   - aks-store-demo.yaml
-  - ingress-nginx.yaml
+  - envoy-gateway.yaml

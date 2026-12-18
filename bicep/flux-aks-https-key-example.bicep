@@ -29,7 +29,7 @@ resource fluxExtensions 'Microsoft.KubernetesConfiguration/extensions@2022-03-01
   scope: managedClusters[i]
 }]
 
-resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2022-03-01' = [for i in range(0, 3): {
+resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2025-04-01' = [for i in range(0,3): {
   name: 'bicep-fluxconfig'
   properties: {
     scope: 'cluster'
@@ -47,6 +47,8 @@ resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2022-0
       'infra': {
         path: './infrastructure'
         syncIntervalInSeconds: 120
+        timeoutInSeconds: 720
+        wait: true
       }
       'apps': {
         path: './apps/production'
