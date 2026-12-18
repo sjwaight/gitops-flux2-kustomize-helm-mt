@@ -25,7 +25,7 @@ az k8s-configuration flux create -g flux-demo-rg -c flux-demo-arc -n cluster-con
 
 ### Redhat Openshift Setup
 
-[Redhat Openshift](https://www.redhat.com/en/technologies/cloud-computing/openshift) clusters impose [security context constraints](https://docs.openshift.com/container-platform/4.6/authentication/managing-security-context-constraints.html) on all containers that run on the Kubernetes cluster. For all containers in the example application to run, you will need to add the following SCCs to your cluster
+[Redhat Openshift](https://www.redhat.com/en/technologies/cloud-computing/openshift) clusters impose [security context constraints](https://docs.openshift.com/container-platform/4.6/authentication/managing-security-context-constraints.html) on containers. The original infrastructure example used the following SCCs; the AKS Store workloads may have additional requirements and have not been validated on OpenShift.
 
 ```bash
 oc adm policy add-scc-to-user privileged system:serviceaccount:nginx:nginx-nginx-nginx-ingress-controller
@@ -36,15 +36,18 @@ oc adm policy add-scc-to-user nonroot system:serviceaccount:redis:default
 
 For this example we assume a scenario with two clusters: staging and production.
 The end goal is to leverage Flux and Kustomize to manage both clusters while minimizing duplicated declarations.
+Flux installs [AKS Store Demo](https://github.com/Azure-Samples/aks-store-demo) from its
+upstream Helm chart using `GitRepository` and `HelmRelease` resources. Infrastructure
+charts use `HelmRepository` resources.
 
-We will configure Flux to install, test and upgrade a demo app using
-`HelmRepository` and `HelmRelease` custom resources.
-Flux will monitor the Helm repository, and it will automatically
-upgrade the Helm releases to their latest chart version based on semver ranges.
+The store includes a storefront, an admin UI, application services, RabbitMQ and
+DocumentDB. Its default credentials and ephemeral backing services are for demos
+only, not production use. Redis remains a separate infrastructure and secrets
+example; the store does not use it.
 
 ## Prerequisites
 
-You will need a Kubernetes cluster version 1.16 or newer and kubectl version 1.18.
+You will need a Kubernetes cluster and kubectl compatible with the installed version of Flux.
 For a quick local test, you can use [Kubernetes kind](https://kind.sigs.k8s.io/docs/user/quick-start/).
 Any other Kubernetes setup will work as well though.
 
@@ -68,8 +71,8 @@ curl -s https://fluxcd.io/install.sh | sudo bash
 
 The Git repository contains the following top directories:
 
-- **apps** dir contains Helm releases with a custom configuration per cluster
-- **infrastructure** dir contains common infra tools such as NGINX ingress controller and Helm repository definitions
+- **apps** dir contains the store Helm release and ingress configuration per cluster
+- **infrastructure** dir contains common infra tools such as NGINX and source definitions
 - **clusters** dir contains the Flux configuration per cluster
 
 ```
@@ -88,93 +91,55 @@ The Git repository contains the following top directories:
 
 The apps configuration is structured into:
 
-- **apps/base/** dir contains namespaces and Helm release definitions
-- **apps/production/** dir contains the production Helm release values
-- **apps/staging/** dir contains the staging values
+- **apps/base/** dir contains the namespace, Helm release and ingress
+- **apps/production/** and **apps/staging/** set the ingress hosts for each cluster
 
 ```
 ./apps/
 ├── base
-│   └── podinfo
+│   └── aks-store
+│       ├── ingress.yaml
 │       ├── kustomization.yaml
 │       ├── namespace.yaml
 │       └── release.yaml
 ├── production
-│   ├── kustomization.yaml
-│   └── podinfo-patch.yaml
+│   └── kustomization.yaml
 └── staging
-    ├── kustomization.yaml
-    └── podinfo-patch.yaml
+    └── kustomization.yaml
 ```
 
-In **apps/base/podinfo/** dir we have a HelmRelease with common values for both clusters:
+The `HelmRelease` in **apps/base/aks-store/** deploys the upstream chart into
+the `aks-store` namespace. The release and its source reside in `cluster-config`,
+as required by the Azure GitOps multi-tenancy configuration. Both UI services
+are internal; the base ingress routes to them through NGINX.
 
 ```yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: podinfo
-  namespace: podinfo
+  name: aks-store
+  namespace: cluster-config
 spec:
-  releaseName: podinfo
+  targetNamespace: aks-store
+  releaseName: aks-store
   chart:
     spec:
-      chart: podinfo
+      chart: ./charts/aks-store-demo
       sourceRef:
-        kind: HelmRepository
-        name: podinfo
-        namespace: flux-system
+        kind: GitRepository
+        name: aks-store-demo
+        namespace: cluster-config
   interval: 5m
   values:
-    cache: redis-master.redis:6379
-    ingress:
-      enabled: true
-      annotations:
-        kubernetes.io/ingress.class: nginx
+    storeFront:
+      serviceType: ClusterIP
+    storeAdmin:
+      serviceType: ClusterIP
 ```
 
-In **apps/staging/** dir we have a Kustomize patch with the staging specific values:
-
-```yaml
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: podinfo
-spec:
-  chart:
-    spec:
-      version: ">=1.0.0-alpha"
-  test:
-    enable: true
-  values:
-    ingress:
-      hosts:
-        - host: podinfo.staging
-```
-
-Note that with ` version: ">=1.0.0-alpha"` we configure Flux to automatically upgrade
-the `HelmRelease` to the latest chart version including alpha, beta and pre-releases.
-
-In **apps/production/** dir we have a Kustomize patch with the production specific values:
-
-```yaml
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: podinfo
-  namespace: podinfo
-spec:
-  chart:
-    spec:
-      version: ">=1.0.0"
-  values:
-    ingress:
-      hosts:
-        - host: podinfo.production
-```
-
-Note that with ` version: ">=1.0.0"` we configure Flux to automatically upgrade
-the `HelmRelease` to the latest stable chart version (alpha, beta and pre-releases will be ignored).
+The staging hosts are `aks-store.staging` and `aks-store-admin.staging`;
+production uses `aks-store.production` and `aks-store-admin.production`.
+Configure DNS or use a host header to access them.
 
 Infrastructure:
 
@@ -189,33 +154,30 @@ Infrastructure:
 │   ├── namespace.yaml
 │   └── release.yaml
 └── sources
+    ├── aks-store-demo.yaml
     ├── bitnami.yaml
-    ├── kustomization.yaml
-    └── podinfo.yaml
+    ├── ingress-nginx.yaml
+    └── kustomization.yaml
 ```
 
-In **infrastructure/sources/** dir we have the Helm repositories definitions:
+In **infrastructure/sources/** the store chart source is pinned to an upstream
+Git tag. Change this tag deliberately to upgrade the application:
 
 ```yaml
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: GitRepository
 metadata:
-  name: podinfo
+  name: aks-store-demo
 spec:
-  interval: 5m
-  url: https://stefanprodan.github.io/podinfo
----
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: bitnami
-spec:
-  interval: 30m
-  url: https://charts.bitnami.com/bitnami
+  interval: 1h
+  url: https://github.com/Azure-Samples/aks-store-demo
+  ref:
+    tag: 2.2.0
 ```
 
-Note that with ` interval: 5m` we configure Flux to pull the Helm repository index every five minutes.
-If the index contains a new chart version that matches a `HelmRelease` semver range, Flux will upgrade the release.
+The other source definitions supply the Redis and ingress-nginx Helm charts.
+When migrating an existing installation with pruning enabled, Flux removes the
+old podinfo release, namespace and source. Back up any data you need first.
 
 ## Bootstrap staging and production
 
@@ -264,7 +226,10 @@ spec:
   prune: true
 ```
 
-Note that with `path: ./apps/staging` we configure Flux to sync the staging Kustomize overlay and 
+Create the `cluster-config` namespace before bootstrapping plain Flux; Azure GitOps
+creates its configuration namespace when the configuration is created.
+
+Note that with `path: ./apps/staging` we configure Flux to sync the staging Kustomize overlay and
 with `dependsOn` we tell Flux to create the infrastructure items before deploying the apps.
 
 Fork this repository on your personal GitHub account and export your GitHub access token, username and repo name:
@@ -281,9 +246,11 @@ Verify that your staging cluster satisfies the prerequisites with:
 flux check --pre
 ```
 
-Set the kubectl context to your staging cluster and bootstrap Flux:
+Set the kubectl context to your staging cluster, create the release namespace,
+and bootstrap Flux:
 
 ```sh
+kubectl --context=staging create namespace cluster-config
 flux bootstrap github \
     --context=staging \
     --owner=${GITHUB_USER} \
@@ -296,31 +263,26 @@ flux bootstrap github \
 The bootstrap command commits the manifests for the Flux components in `clusters/staging/flux-system` dir
 and creates a deploy key with read-only access on GitHub, so it can pull changes inside the cluster.
 
-Watch for the Helm releases being install on staging:
+Watch for the Helm releases to become ready on staging:
 
-```console
-$ watch flux get helmreleases --all-namespaces 
-NAMESPACE	NAME   	REVISION	SUSPENDED	READY	MESSAGE                          
-nginx    	nginx  	5.6.14  	False    	True 	release reconciliation succeeded	
-podinfo  	podinfo	5.0.3   	False    	True 	release reconciliation succeeded	
-redis    	redis  	11.3.4  	False    	True 	release reconciliation succeeded
+```sh
+watch flux get helmreleases --all-namespaces
 ```
 
-Verify that the demo app can be accessed via ingress:
+Verify that both UIs can be accessed via ingress (the NodePort ingress service
+can also be exposed using your cluster's networking configuration):
 
-```console
-$ kubectl -n nginx port-forward svc/nginx-ingress-controller 8080:80 &
-
-$ curl -H "Host: podinfo.staging" http://localhost:8080
-{
-  "hostname": "podinfo-59489db7b5-lmwpn",
-  "version": "5.0.3"
-}
+```sh
+kubectl -n nginx port-forward svc/nginx-ingress-controller-ingress-nginx-controller 8080:80
+# In another terminal:
+curl -H "Host: aks-store.staging" http://localhost:8080/
+curl -H "Host: aks-store-admin.staging" http://localhost:8080/
 ```
 
 Bootstrap Flux on production by setting the context and path to your production cluster:
 
 ```sh
+kubectl --context=production create namespace cluster-config
 flux bootstrap github \
     --context=production \
     --owner=${GITHUB_USER} \
@@ -489,6 +451,7 @@ git add -A && git commit -m "add dev cluster" && git push
 Set the kubectl context and path to your dev cluster and bootstrap Flux:
 
 ```sh
+kubectl --context=dev create namespace cluster-config
 flux bootstrap github \
     --context=dev \
     --owner=${GITHUB_USER} \
@@ -506,6 +469,7 @@ e.g. `production-clone` and reuse the `production` definitions.
 Bootstrap the `production-clone` cluster:
 
 ```sh
+kubectl --context=production-clone create namespace cluster-config
 flux bootstrap github \
     --context=production-clone \
     --owner=${GITHUB_USER} \

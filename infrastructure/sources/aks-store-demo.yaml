@@ -1,0 +1,9 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: aks-store-demo
+spec:
+  interval: 1h
+  url: https://github.com/Azure-Samples/aks-store-demo
+  ref:
+    tag: 2.2.0

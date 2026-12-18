@@ -1,0 +1,25 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: aks-store
+  namespace: cluster-config
+spec:
+  targetNamespace: aks-store
+  releaseName: aks-store
+  chart:
+    spec:
+      chart: ./charts/aks-store-demo
+      sourceRef:
+        kind: GitRepository
+        name: aks-store-demo
+        namespace: cluster-config
+  interval: 5m
+  timeout: 10m
+  install:
+    remediation:
+      retries: 3
+  values:
+    storeFront:
+      serviceType: ClusterIP
+    storeAdmin:
+      serviceType: ClusterIP

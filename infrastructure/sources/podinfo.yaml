@@ -1,8 +1,0 @@
-apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
-metadata:
-  name: podinfo
-spec:
-  type: "oci"
-  interval: 5m
-  url: oci://ghcr.io/stefanprodan/charts/podinfo

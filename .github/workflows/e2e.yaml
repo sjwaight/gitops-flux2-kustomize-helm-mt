@@ -19,9 +19,11 @@ jobs:
       - name: Setup Kubernetes
         uses: engineerd/setup-kind@aa272fe2a7309878ffc2a81c56cfe3ef108ae7d0 # v0.5.0
         with:
-          version: "v0.11.1"
+          version: "v0.30.0"
       - name: Install Flux in Kubernetes Kind
-        run: flux install
+        run: |
+          flux install
+          kubectl create namespace cluster-config
       - name: Setup cluster reconciliation
         run: |
           flux create source git flux-system \
@@ -32,13 +34,26 @@ jobs:
           --path=./clusters/staging
       - name: Verify cluster reconciliation
         run: |
+          kubectl -n flux-system wait --for=create kustomization/infrastructure --timeout=5m
+          kubectl -n flux-system wait --for=create kustomization/apps --timeout=5m
           kubectl -n flux-system wait kustomization/infrastructure --for=condition=ready --timeout=5m
-          kubectl -n flux-system wait kustomization/apps --for=condition=ready --timeout=5m
+          kubectl -n flux-system wait kustomization/apps --for=condition=ready --timeout=15m
       - name: Verify helm reconciliation
         run: |
-          kubectl -n nginx wait helmrelease/nginx --for=condition=ready --timeout=5m
-          kubectl -n redis wait helmrelease/redis --for=condition=ready --timeout=5m
-          kubectl -n podinfo wait helmrelease/podinfo --for=condition=ready --timeout=5m
+          kubectl -n cluster-config wait helmrelease/nginx --for=condition=ready --timeout=5m
+          kubectl -n cluster-config wait helmrelease/redis --for=condition=ready --timeout=5m
+          kubectl -n cluster-config wait helmrelease/aks-store --for=condition=ready --timeout=10m
+      - name: Verify store ingress
+        run: |
+          kubectl -n nginx port-forward svc/nginx-ingress-controller-ingress-nginx-controller 8080:80 &
+          port_forward_pid=$!
+          trap 'kill "$port_forward_pid"' EXIT
+          for host in aks-store.staging aks-store-admin.staging; do
+            for path in /health /api/products; do
+              curl --fail --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 \
+                -H "Host: $host" "http://localhost:8080$path"
+            done
+          done
       - name: Debug failure
         if: failure()
         run: |
