@@ -27,11 +27,7 @@ az k8s-configuration flux kustomization update -g flux-demo-rg -c flux-demo-arc 
 
 ### Redhat Openshift Setup
 
-[Redhat Openshift](https://www.redhat.com/en/technologies/cloud-computing/openshift) clusters impose [security context constraints](https://docs.openshift.com/container-platform/4.6/authentication/managing-security-context-constraints.html) on containers. This example has not been validated on OpenShift. The original Redis example used the following SCC; Envoy Gateway and the AKS Store workloads may have additional requirements.
-
-```bash
-oc adm policy add-scc-to-user nonroot system:serviceaccount:redis:default
-```
+[Redhat Openshift](https://www.redhat.com/en/technologies/cloud-computing/openshift) clusters impose [security context constraints](https://docs.openshift.com/container-platform/4.6/authentication/managing-security-context-constraints.html) on containers. Envoy Gateway and the AKS Store workloads have not been validated on OpenShift and may require additional configuration.
 
 ## Original README
 
@@ -43,8 +39,7 @@ uses an `OCIRepository` and a `HelmRelease`.
 
 The store includes a storefront, an admin UI, application services, RabbitMQ and
 DocumentDB. Its default credentials and ephemeral backing services are for demos
-only, not production use. Redis remains a separate infrastructure and secrets
-example; the store does not use it.
+only, not production use.
 
 ## Prerequisites
 
@@ -81,7 +76,7 @@ curl -s https://fluxcd.io/install.sh | sudo bash
 The Git repository contains the following top directories:
 
 - **apps** dir contains the store Helm release and Gateway API routes per cluster
-- **infrastructure** dir contains Envoy Gateway, Redis and source definitions
+- **infrastructure** dir contains Envoy Gateway and source definitions
 - **clusters** dir contains the Flux configuration per cluster
 
 ```
@@ -91,7 +86,6 @@ The Git repository contains the following top directories:
 │   └── staging
 ├── infrastructure
 │   ├── envoy-gateway
-│   ├── redis
 │   └── sources
 └── clusters
     ├── production
@@ -162,13 +156,8 @@ Infrastructure:
 │   ├── kustomization.yaml
 │   ├── namespace.yaml
 │   └── release.yaml
-├── redis
-│   ├── kustomization.yaml
-│   ├── namespace.yaml
-│   └── release.yaml
 └── sources
     ├── aks-store-demo.yaml
-    ├── bitnami.yaml
     ├── envoy-gateway.yaml
     └── kustomization.yaml
 ```
@@ -188,8 +177,8 @@ spec:
     tag: 2.2.0
 ```
 
-The other source definitions supply the Redis and Envoy Gateway Helm charts.
-The Envoy chart is pinned to v1.10.1. Helm does not automatically upgrade CRDs
+The other source supplies the Envoy Gateway Helm chart, pinned to v1.10.1.
+Helm does not automatically upgrade CRDs
 in a chart's `crds/` directory; follow the
 [upstream CRD upgrade instructions](https://gateway.envoyproxy.io/v1.10/install/install-helm/#upgrading-from-the-previous-version)
 before upgrading the chart.
@@ -197,7 +186,9 @@ before upgrading the chart.
 When migrating from the previous configuration with pruning enabled, Flux
 removes the ingress-nginx release and its namespace. The NodePort and service
 name will change, and traffic can be interrupted; update any external load
-balancer and firewall configuration. Back up any data you need first.
+balancer and firewall configuration. Flux also removes the Redis Helm release,
+namespace and Bitnami source when they were managed by this infrastructure
+Kustomization. Back up any data you need first.
 
 ## Bootstrap staging and production
 
@@ -366,27 +357,27 @@ kubectl create secret generic sops-gpg \
 Generate a Kubernetes secret manifest and encrypt the secret's data field with sops:
 
 ```sh
-kubectl -n redis create secret generic redis-auth \
+kubectl -n cluster-config create secret generic example-secret \
 --from-literal=password=change-me \
 --dry-run=client \
--o yaml > infrastructure/redis/redis-auth.yaml
+-o yaml > infrastructure/sources/example-secret.yaml
 
 sops --encrypt \
 --pgp=1F3D1CED2F865F5E59CA564553241F147E7C5FA4 \
 --encrypted-regex '^(data|stringData)$' \
---in-place infrastructure/redis/redis-auth.yaml
+--in-place infrastructure/sources/example-secret.yaml
 ```
 
-Add the secret to `infrastructure/redis/kustomization.yaml`:
+Add the secret to the `resources` list in `infrastructure/sources/kustomization.yaml`:
 
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: redis
+namespace: cluster-config
 resources:
-  - namespace.yaml
-  - release.yaml
-  - redis-auth.yaml
+  - aks-store-demo.yaml
+  - envoy-gateway.yaml
+  - example-secret.yaml
 ```
 
 Enable decryption on your clusters by editing the `infrastructure.yaml` files:
@@ -417,33 +408,15 @@ Push the changes to the main branch:
 git add -A && git commit -m "add encrypted secret" && git push
 ```
 
-Verify that the secret has been created in the `redis` namespace on both clusters:
+Verify that the secret has been created in the `cluster-config` namespace on both clusters:
 
 ```sh
-kubectl --context staging -n redis get secrets
-kubectl --context production -n redis get secrets
+kubectl --context staging -n cluster-config get secret example-secret
+kubectl --context production -n cluster-config get secret example-secret
 ```
 
-You can use Kubernetes secrets to provide values for your Helm releases:
-
-```yaml
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
-metadata:
-  name: redis
-spec:
-  # content omitted for brevity
-  values:
-    usePassword: true
-  valuesFrom:
-  - kind: Secret
-    name: redis-auth
-    valuesKey: password
-    targetPath: password
-```
-
-Find out more about Helm releases values overrides in the
-[docs](https://toolkit.fluxcd.io/components/helm/helmreleases/#values-overrides).
+You can use Kubernetes secrets to provide values for Helm releases; see the
+[Flux documentation](https://fluxcd.io/flux/components/helm/helmreleases/#values-references).
 
 
 ## Add clusters

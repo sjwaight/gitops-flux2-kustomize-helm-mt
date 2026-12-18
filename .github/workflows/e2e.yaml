@@ -41,7 +41,6 @@ jobs:
       - name: Verify helm reconciliation
         run: |
           kubectl -n cluster-config wait helmrelease/envoy-gateway --for=condition=ready --timeout=5m
-          kubectl -n cluster-config wait helmrelease/redis --for=condition=ready --timeout=5m
           kubectl -n cluster-config wait helmrelease/aks-store --for=condition=ready --timeout=10m
       - name: Verify store gateway
         run: |
